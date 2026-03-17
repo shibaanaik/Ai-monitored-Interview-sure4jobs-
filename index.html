@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Sure4Job — Proctored Interview</title>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&family=Epilogue:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"/>
+
+  <!-- MediaPipe -->
+  <script src="https://unpkg.com/@mediapipe/face_mesh@0.4.1633559619/face_mesh.js" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@mediapipe/camera_utils@0.3.1632090844/camera_utils.js" crossorigin="anonymous"></script>
+
+  <!-- App CSS -->
+  <link rel="stylesheet" href="css/style.css"/>
+</head>
+<body>
+
+  <!-- ═══════════════════════════════════════════
+       SETUP / SPLASH SCREEN
+  ════════════════════════════════════════════ -->
+  <div id="splash">
+    <div class="splash-inner">
+      <div class="splash-header">
+        <div class="splash-logo">Sure4Job <em>/ Proctor</em></div>
+      </div>
+      <div class="splash-body">
+        <div class="splash-title">AI-Monitored Interview</div>
+        <div class="splash-sub">
+          Your session will be monitored by an AI proctoring system.
+          All violations are recorded and reported to the hiring team.
+        </div>
+        <div class="rules-grid">
+          <div class="rule-item"><div class="ri">01</div>Webcam must remain active throughout the session</div>
+          <div class="rule-item"><div class="ri">02</div>Only one person must be visible in the camera frame</div>
+          <div class="rule-item"><div class="ri">03</div>Do not switch tabs or minimize the browser window</div>
+          <div class="rule-item"><div class="ri">04</div>Copy / Paste / Cut / Right-click are blocked</div>
+          <div class="rule-item"><div class="ri">05</div>Maintain eye contact with the screen at all times</div>
+          <div class="rule-item"><div class="ri">06</div>Do not talk — continuous lip movement will be flagged</div>
+          <div class="rule-item"><div class="ri">07</div>5 or more violations will permanently terminate the session</div>
+        </div>
+        <button class="start-btn" id="startBtn" onclick="bootSession()">
+          <span class="btn-spinner" id="btnSpinner"></span>
+          <span id="btnLabel">Grant Camera &amp; Start →</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════
+       MAIN APP
+  ════════════════════════════════════════════ -->
+  <div id="app">
+
+    <!-- TOP BAR -->
+    <div class="topbar">
+      <div class="topbar-left">
+        <div class="tl-logo">Sure4Job <em>/ Interview</em></div>
+        <div class="tl-sep"></div>
+        <div class="tl-label" id="topSessionId">SESSION —</div>
+      </div>
+      <div class="topbar-center">
+        <div class="timer-wrap">
+          <div class="tl-label">TIME LEFT</div>
+          <div class="timer-display" id="timerDisplay">30:00</div>
+          <div class="timer-track">
+            <div class="timer-fill" id="timerFill"></div>
+          </div>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <div class="status-pill">
+          <div class="status-dot" id="camStatusDot"></div>
+          <span id="camStatusText">Camera off</span>
+        </div>
+        <div class="status-pill">
+          <div class="status-dot" id="sessionDot"></div>
+          <span id="sessionText">Idle</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- BODY GRID -->
+    <div class="body-grid">
+
+      <!-- ────────────────────────────────────
+           LEFT PANEL: Camera + Detections
+      ──────────────────────────────────────── -->
+      <div class="left-panel">
+        <div class="panel-header">
+          <span class="panel-title">Live Feed</span>
+          <span class="chip chip-ok" id="aiChip">AI Active</span>
+        </div>
+
+        <!-- Camera Box -->
+        <div class="cam-container">
+          <video id="videoEl" autoplay muted playsinline></video>
+          <canvas id="overlayCanvas"></canvas>
+          <div class="cam-placeholder" id="camPlaceholder">
+            <div class="spinner-sm"></div>
+            <span>Initialising…</span>
+          </div>
+          <div class="cam-corner tl"></div>
+          <div class="cam-corner tr"></div>
+          <div class="cam-corner bl"></div>
+          <div class="cam-corner br"></div>
+          <div class="rec-badge"><div class="rec-dot"></div>REC</div>
+          <div class="face-count-badge" id="faceCountBadge">Faces: —</div>
+        </div>
+
+        <!-- Detection Status Rows -->
+        <div class="det-section">
+
+          <div class="det-row">
+            <div class="det-left">
+              <span class="det-icon">👤</span>
+              <span class="det-name">Face Detection</span>
+            </div>
+            <span class="chip chip-idle" id="chip-face">IDLE</span>
+          </div>
+
+          <div class="det-row">
+            <div style="width:100%">
+              <div style="display:flex;align-items:center;justify-content:space-between">
+                <div class="det-left">
+                  <span class="det-icon">👁️</span>
+                  <span class="det-name">Eye Gaze</span>
+                </div>
+                <span class="chip chip-idle" id="chip-eye">IDLE</span>
+              </div>
+              <div class="det-progress" id="prog-eye">
+                <div class="det-progress-fill" id="progfill-eye"></div>
+              </div>
+              <div class="det-timer-label" id="eye-timer-label"></div>
+            </div>
+          </div>
+
+          <div class="det-row">
+            <div style="width:100%">
+              <div style="display:flex;align-items:center;justify-content:space-between">
+                <div class="det-left">
+                  <span class="det-icon">💬</span>
+                  <span class="det-name">Lip Movement</span>
+                </div>
+                <span class="chip chip-idle" id="chip-lip">IDLE</span>
+              </div>
+              <div class="det-progress" id="prog-lip">
+                <div class="det-progress-fill" id="progfill-lip"></div>
+              </div>
+              <div class="det-timer-label" id="lip-timer-label"></div>
+            </div>
+          </div>
+
+          <div class="det-row">
+            <div class="det-left">
+              <span class="det-icon">🖥️</span>
+              <span class="det-name">Tab Focus</span>
+            </div>
+            <span class="chip chip-ok" id="chip-tab">FOCUSED</span>
+          </div>
+
+          <div class="det-row">
+            <div class="det-left">
+              <span class="det-icon">📋</span>
+              <span class="det-name">Clipboard</span>
+            </div>
+            <span class="chip chip-ok" id="chip-clip">BLOCKED</span>
+          </div>
+
+        </div><!-- /det-section -->
+
+        <!-- Violation Counter -->
+        <div class="v-counter">
+          <div class="v-big" id="vBig">0</div>
+          <div class="v-info">
+            <div class="v-label">Total Violations</div>
+            <div class="v-state" id="vState">Session Normal</div>
+            <div class="v-segments">
+              <div class="v-seg" id="vs0"></div>
+              <div class="v-seg" id="vs1"></div>
+              <div class="v-seg" id="vs2"></div>
+              <div class="v-seg" id="vs3"></div>
+              <div class="v-seg" id="vs4"></div>
+            </div>
+          </div>
+        </div>
+
+      </div><!-- /left-panel -->
+
+      <!-- ────────────────────────────────────
+           CENTRE PANEL: Questions
+      ──────────────────────────────────────── -->
+      <div class="centre-panel">
+        <div class="q-card">
+          <div class="q-card-header">
+            <span class="q-tag" id="qTag">Question 1 / 3</span>
+            <div class="q-dots">
+              <div class="q-dot active" id="qd0"></div>
+              <div class="q-dot" id="qd1"></div>
+              <div class="q-dot" id="qd2"></div>
+            </div>
+          </div>
+          <div class="q-body">
+            <div class="q-text" id="qText">Loading question…</div>
+            <textarea
+              class="answer-area"
+              id="answerArea"
+              placeholder="Type your answer here…"
+              spellcheck="false"
+            ></textarea>
+          </div>
+          <div class="q-footer">
+            <div class="word-count" id="wordCount">0 words</div>
+            <div class="btn-group">
+              <button class="btn btn-secondary" onclick="clearAns()">Clear</button>
+              <button class="btn btn-primary" id="nextBtn" onclick="nextQuestion()">Next →</button>
+            </div>
+          </div>
+        </div>
+      </div><!-- /centre-panel -->
+
+      <!-- ────────────────────────────────────
+           RIGHT PANEL: Metrics + Log
+      ──────────────────────────────────────── -->
+      <div class="right-panel">
+        <div class="panel-header">
+          <span class="panel-title">Session Metrics</span>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <div class="mc-label">Tab Switches</div>
+            <div class="mc-val" id="mc-tabs">0</div>
+            <div class="mc-sub">detected</div>
+          </div>
+          <div class="metric-card">
+            <div class="mc-label">Clip Attempts</div>
+            <div class="mc-val" id="mc-clip">0</div>
+            <div class="mc-sub">blocked</div>
+          </div>
+          <div class="metric-card">
+            <div class="mc-label">Eye Away</div>
+            <div class="mc-val" id="mc-eye">0s</div>
+            <div class="mc-sub">cumulative</div>
+          </div>
+          <div class="metric-card">
+            <div class="mc-label">Lip Active</div>
+            <div class="mc-val" id="mc-lip">0s</div>
+            <div class="mc-sub">cumulative</div>
+          </div>
+        </div>
+
+        <div class="log-header">
+          <span class="log-title">Event Log</span>
+          <span class="log-clear" onclick="clearLog()">clear</span>
+        </div>
+        <div class="log-list" id="logList"></div>
+
+      </div><!-- /right-panel -->
+
+    </div><!-- /body-grid -->
+  </div><!-- /app -->
+
+  <!-- ═══════════════════════════════════════════
+       VIOLATION ALERT MODAL
+  ════════════════════════════════════════════ -->
+  <div id="alertModal">
+    <div class="alert-card" id="alertCard">
+      <span class="alert-emoji" id="alertEmoji">⚠️</span>
+      <div class="alert-title" id="alertTitle">Violation Detected</div>
+      <div class="alert-msg" id="alertMsg">—</div>
+      <div class="alert-vcount">
+        Violations so far: <strong id="alertVCount">0</strong> / 5 maximum
+      </div>
+      <button class="btn btn-primary" style="width:100%" onclick="dismissAlert()">
+        I Understand →
+      </button>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════
+       TERMINATION SCREEN
+  ════════════════════════════════════════════ -->
+  <div id="terminateScreen">
+    <div class="term-scanline"></div>
+    <div class="term-code">Error 05 · Integrity Breach · Session Terminated</div>
+    <div class="term-title">Interview Terminated</div>
+    <div class="term-sub">
+      You have exceeded the maximum number of permitted violations.
+      This session has been permanently closed and all recorded data
+      has been submitted for review.
+    </div>
+    <div class="term-divider"></div>
+    <div class="term-stats" id="termStats">—</div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════
+       CLIPBOARD TOAST
+  ════════════════════════════════════════════ -->
+  <div id="clipToast">⛔ Action blocked — clipboard disabled during interview</div>
+
+  <!-- App Scripts -->
+  <script src="js/questions.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/detection.js"></script>
+  <script src="js/monitors.js"></script>
+  <script src="js/violations.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/app.js"></script>
+
+</body>
+</html>
